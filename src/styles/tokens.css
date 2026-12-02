@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+
+  /* Core Palette: Warm Architectural Paper (Light) / Slate Obsidian (Dark) */
+  --bg: light-dark(#f5f3ee, #0b0e13);
+  --bg-elevated: light-dark(#eae6dd, #121720);
+  --bg-panel: light-dark(#ffffff, #161c26);
+  --border: light-dark(#cfc8ba, #242d3b);
+  --border-strong: light-dark(#9a9181, #3c495e);
+
+  /* Text Ink (WCAG AA >= 4.5:1 verified) */
+  --ink: light-dark(#14181f, #f3f1ec);
+  --ink-secondary: light-dark(#3b4350, #b8c0cc);
+  --ink-muted: light-dark(#545d6b, #9aa4b4);
+
+  /* Brand Structure & Single Deliberate Accent */
+  --steel: light-dark(#2c526b, #5a8ead);
+  --accent: light-dark(#c8431b, #f06438);
+  --accent-hover: light-dark(#a83513, #ff7a52);
+  --on-accent: light-dark(#ffffff, #0b0e13);
+
+  /* Typography */
+  --font-display: "Archivo", system-ui, -apple-system, sans-serif;
+  --font-body: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "Chivo Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Deliberate Structural Radii */
+  --radius-sharp: 2px;
+  --radius-panel: 4px;
+  --radius-control: 6px;
+
+  /* Spacing Rhythm */
+  --container-max: 1200px;
+  --gutter: clamp(1.25rem, 3vw, 2.5rem);
+  --section-gap: clamp(4.5rem, 8vw, 7.5rem);
+
+  /* Native browser UI theming */
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) var(--bg);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --bg-elevated: Canvas;
+    --bg-panel: Canvas;
+    --border: CanvasText;
+    --border-strong: CanvasText;
+    --ink: CanvasText;
+    --ink-secondary: CanvasText;
+    --ink-muted: GrayText;
+    --steel: LinkText;
+    --accent: Highlight;
+    --on-accent: HighlightText;
+  }
+}
