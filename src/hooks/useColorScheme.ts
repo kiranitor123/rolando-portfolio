@@ -1,79 +1,61 @@
 import { useEffect, useState } from "react";
 
-export type ColorSchemePreference = "light" | "dark" | "system";
 export type ResolvedScheme = "light" | "dark";
 
-function readMetaScheme(): ColorSchemePreference {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  const content = meta?.getAttribute("content");
-  if (content === "light" || content === "dark") {
-    return content;
+const STORAGE_KEY = "color-scheme";
+
+function getInitialScheme(): ResolvedScheme {
+  if (typeof window === "undefined") return "dark";
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === "light" || stored === "dark") {
+      return stored;
+    }
+  } catch {
+    // Ignore restricted storage
   }
-  return "system";
+  return "dark";
 }
 
-function resolveScheme(pref: ColorSchemePreference): ResolvedScheme {
-  if (pref === "light" || pref === "dark") {
-    return pref;
+function applySchemeToDocument(scheme: ResolvedScheme) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", scheme === "dark");
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (meta) {
+    meta.content = scheme;
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function useColorScheme() {
-  const [preference, setPreference] = useState<ColorSchemePreference>(() => readMetaScheme());
-  const [resolved, setResolved] = useState<ResolvedScheme>(() => resolveScheme(readMetaScheme()));
+  const [resolved, setResolved] = useState<ResolvedScheme>(() => getInitialScheme());
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    applySchemeToDocument(resolved);
+  }, [resolved]);
 
-    const sync = () => {
-      const current = readMetaScheme();
-      setPreference(current);
-      setResolved(resolveScheme(current));
-    };
-
+  useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== "color-scheme") return;
-      const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-      if (!meta) return;
+      if (event.key !== STORAGE_KEY) return;
       if (event.newValue === "light" || event.newValue === "dark") {
-        meta.content = event.newValue;
-      } else {
-        meta.content = "light dark";
+        setResolved(event.newValue);
       }
-      sync();
     };
-
-    media.addEventListener("change", sync);
     window.addEventListener("storage", handleStorage);
-    return () => {
-      media.removeEventListener("change", sync);
-      window.removeEventListener("storage", handleStorage);
-    };
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  const toggleScheme = () => {
-    const systemIsDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const systemResolved: ResolvedScheme = systemIsDark ? "dark" : "light";
-    const target: ResolvedScheme = resolved === "dark" ? "light" : "dark";
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-
+  const setScheme = (next: ResolvedScheme) => {
+    setResolved(next);
     try {
-      if (target === systemResolved) {
-        localStorage.removeItem("color-scheme");
-        if (meta) meta.content = "light dark";
-        setPreference("system");
-      } else {
-        localStorage.setItem("color-scheme", target);
-        if (meta) meta.content = target;
-        setPreference(target);
-      }
+      localStorage.setItem(STORAGE_KEY, next);
     } catch {
-      if (meta) meta.content = target;
-      setPreference(target);
+      // Non-fatal
     }
-    setResolved(target);
   };
 
-  return { preference, resolved, toggleScheme };
+  const toggleScheme = () => {
+    setScheme(resolved === "dark" ? "light" : "dark");
+  };
+
+  return { resolved, setScheme, toggleScheme };
 }

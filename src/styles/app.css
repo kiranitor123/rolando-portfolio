@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --canvas-bg: #f3ece0;
+  --surface-1: #faf6ee;
+  --surface-2: #ede4d4;
+  --ink-primary: #0e172a;
+  --ink-secondary: #3e4b61;
+  --ink-muted: #697488;
+  --hairline: rgba(14, 23, 42, 0.11);
+  --hairline-strong: rgba(14, 23, 42, 0.2);
+  --accent: #a67923;
+  --accent-hover: #8d6418;
+  --accent-soft: rgba(166, 121, 35, 0.12);
+}
+
+.dark {
+  --canvas-bg: #090e1c;
+  --surface-1: #0f1629;
+  --surface-2: #162038;
+  --ink-primary: #f3ead8;
+  --ink-secondary: #c2b9a7;
+  --ink-muted: #8b93a6;
+  --hairline: rgba(232, 220, 200, 0.12);
+  --hairline-strong: rgba(212, 168, 83, 0.28);
+  --accent: #d4a853;
+  --accent-hover: #e8c47a;
+  --accent-soft: rgba(212, 168, 83, 0.14);
+}
+
+html {
+  font-family: var(--font-sans);
+  background-color: var(--canvas-bg);
+  color: var(--ink-primary);
+}
+
+body {
+  overflow: hidden;
+  background-color: var(--canvas-bg);
+  color: var(--ink-primary);
+}
+
+.dark body {
+  letter-spacing: 0.006em;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(a, button, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Smooth slide-in editorial drawer (bottom sheet <1024px, right drawer >=1024px) */
+.zone-drawer {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.zone-drawer[data-open="false"] {
+  transform: translate3d(0, 104%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .zone-drawer[data-open="false"] {
+    transform: translate3d(104%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-drawer {
+    transition: none;
+  }
+}
+
+/* Native dialog backdrop in midnight obsidian */
+dialog.editorial-dialog::backdrop {
+  background-color: rgba(6, 10, 20, 0.78);
+}

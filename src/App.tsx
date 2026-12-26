@@ -1,89 +1,86 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Command, Menu, Moon, RotateCcw, Sun, X } from "lucide-react";
 import {
   PORTFOLIO_CONTENT,
   type ArchitectureLayer,
-  type CaseStudy,
+  type ResumeVariant,
+  type StackFilter,
 } from "./data/portfolio";
 import { useColorScheme } from "./hooks/useColorScheme";
 import { useLanguage, type Locale } from "./hooks/useLanguage";
+import { IsometricDiorama3D } from "./components/IsometricDiorama3D";
+import { ZoneDrawer } from "./components/ZoneDrawer";
 import { CaseStudyDialog } from "./components/CaseStudyDialog";
+import { CommandPalette } from "./components/CommandPalette";
 import {
-  DownloadIcon,
-  MenuIcon,
-  MoonIcon,
-  PauseIcon,
-  PlayIcon,
-  SunIcon,
-} from "./components/Icons";
-
-const ArchitectureStack3D = lazy(() =>
-  import("./components/ArchitectureStack3D").then((m) => ({
-    default: m.ArchitectureStack3D,
-  }))
-);
-
-type StackFilter = "All" | "Angular" | "React / Next.js" | "Node.js" | "Java / Spring" | "AWS / Azure";
-
-const STACK_FILTERS: StackFilter[] = [
-  "All",
-  "Angular",
-  "React / Next.js",
-  "Node.js",
-  "Java / Spring",
-  "AWS / Azure",
-];
+  DIORAMA_ZONES,
+  getAdjacentZoneId,
+  type DioramaZoneId,
+} from "./utils/dioramaZones";
+import {
+  getAdjacentCaseStudyId,
+  type CommandItem,
+} from "./utils/portfolioLogic";
 
 const TITLES: Record<Locale, string> = {
   en: PORTFOLIO_CONTENT.en.pageTitle,
   es: PORTFOLIO_CONTENT.es.pageTitle,
 };
 
-function matchesFilter(study: CaseStudy, filter: StackFilter): boolean {
-  if (filter === "All") return true;
-  const joined = study.stack.join(" ").toLowerCase();
-  if (filter === "Angular") return joined.includes("angular");
-  if (filter === "React / Next.js") return joined.includes("react") || joined.includes("next.js");
-  if (filter === "Node.js") return joined.includes("node.js");
-  if (filter === "Java / Spring") return joined.includes("java") || joined.includes("spring");
-  if (filter === "AWS / Azure") return joined.includes("aws") || joined.includes("azure");
-  return true;
-}
-
 export function App() {
   const { locale, setLocale } = useLanguage(TITLES);
   const { resolved, toggleScheme } = useColorScheme();
-  const [activeLayerId, setActiveLayerId] = useState<ArchitectureLayer["id"]>("frontend");
-  const [is3DPaused, setIs3DPaused] = useState(false);
-  const [resetSignal, setResetSignal] = useState(0);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [activeZone, setActiveZone] = useState<DioramaZoneId | null>(null);
   const [activeFilter, setActiveFilter] = useState<StackFilter>("All");
-  const [selectedCaseStudyId, setSelectedCaseStudyId] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] =
+    useState<ResumeVariant["id"]>("fs-angular-node");
+  const [activeLayerId, setActiveLayerId] =
+    useState<ArchitectureLayer["id"]>("frontend");
+  const [selectedCaseStudyId, setSelectedCaseStudyId] = useState<string | null>(
+    null
+  );
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
 
   const content = PORTFOLIO_CONTENT[locale];
-  const { ui, profile, architectureLayers, caseStudies, resumeVariants } = content;
-
-  const activeLayer = useMemo(
-    () => architectureLayers.find((l) => l.id === activeLayerId) ?? architectureLayers[0],
-    [architectureLayers, activeLayerId]
-  );
-
-  const flagshipStudy = useMemo(
-    () => caseStudies.find((c) => c.flagship) ?? caseStudies[0],
-    [caseStudies]
-  );
-
-  const historyStudies = useMemo(
-    () => caseStudies.filter((c) => !c.flagship && matchesFilter(c, activeFilter)),
-    [caseStudies, activeFilter]
-  );
+  const { ui, profile, architectureLayers, caseStudies, resumeVariants } =
+    content;
 
   const selectedCaseStudy = useMemo(
     () => caseStudies.find((c) => c.id === selectedCaseStudyId) ?? null,
     [caseStudies, selectedCaseStudyId]
   );
 
-  const handleCopyEmail = async () => {
+  const handleSelectZone = useCallback((zone: DioramaZoneId) => {
+    setMobileNavOpen(false);
+    setActiveZone(zone);
+  }, []);
+
+  const handleReturnOverview = useCallback(() => {
+    setMobileNavOpen(false);
+    setActiveZone(null);
+    setResetSignal((s) => s + 1);
+  }, []);
+
+  const handleStepZone = useCallback((direction: "prev" | "next") => {
+    setActiveZone((current) =>
+      getAdjacentZoneId(current ?? "atelier", direction)
+    );
+  }, []);
+
+  const handleStepCaseStudy = useCallback(
+    (direction: "prev" | "next") => {
+      setSelectedCaseStudyId((current) =>
+        getAdjacentCaseStudyId(caseStudies, current, direction)
+      );
+    },
+    [caseStudies]
+  );
+
+  const handleCopyEmail = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(profile.email);
       setCopiedEmail(true);
@@ -91,498 +88,434 @@ export function App() {
     } catch {
       window.location.href = `mailto:${profile.email}`;
     }
-  };
+  }, [profile.email]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K for Command Palette, Escape to return to panorama
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (mobileNavOpen) {
+          setMobileNavOpen(false);
+        } else if (!commandOpen && !selectedCaseStudyId && activeZone !== null) {
+          setActiveZone(null);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeZone, commandOpen, mobileNavOpen, selectedCaseStudyId]);
+
+  const commands = useMemo<CommandItem[]>(() => {
+    const zoneItems: CommandItem[] = [
+      ...DIORAMA_ZONES.map((zone) => ({
+        id: `zone-${zone.id}`,
+        group: "navigation" as const,
+        title: `${zone.code} · ${zone.copy[locale].title}`,
+        subtitle: zone.copy[locale].subtitle,
+        keywords: [
+          zone.id,
+          zone.copy.en.navLabel,
+          zone.copy.es.navLabel,
+          zone.copy.en.title,
+          zone.copy.es.title,
+        ],
+        run: () => handleSelectZone(zone.id),
+      })),
+      {
+        id: "zone-overview",
+        group: "navigation",
+        title:
+          locale === "es"
+            ? "Vista Panorámica del Diorama"
+            : "Diorama Panorama Overview",
+        subtitle:
+          locale === "es"
+            ? "Cerrar panel y centrar toda la isla 3D"
+            : "Close drawer and frame the full 3D island",
+        keywords: ["overview", "panorama", "reset", "inicio", "isla", "3d"],
+        run: handleReturnOverview,
+      },
+    ];
+
+    const resumeItems: CommandItem[] = resumeVariants.map((variant) => ({
+      id: `cv-${variant.id}`,
+      group: "resumes",
+      title: variant.label,
+      subtitle: variant.focus,
+      keywords: [variant.shortLabel, ...variant.coreSkills, "cv", "resume", "docx"],
+      run: () => {
+        setSelectedTrackId(variant.id);
+        handleSelectZone("archive");
+      },
+    }));
+
+    const caseItems: CommandItem[] = caseStudies.map((study) => ({
+      id: `study-${study.id}`,
+      group: "caseStudies",
+      title: study.company,
+      subtitle: `${study.period} · ${study.domain}`,
+      keywords: [study.role, study.domain, ...study.stack],
+      run: () => {
+        handleSelectZone("gallery");
+        setSelectedCaseStudyId(study.id);
+      },
+    }));
+
+    const layerItems: CommandItem[] = architectureLayers.map((layer) => ({
+      id: `layer-${layer.id}`,
+      group: "layers",
+      title: `${layer.code} · ${layer.label}`,
+      subtitle: layer.evidence,
+      keywords: [layer.shortLabel, ...layer.technologies],
+      run: () => {
+        setActiveLayerId(layer.id);
+        handleSelectZone("foundry");
+      },
+    }));
+
+    const actionItems: CommandItem[] = [
+      {
+        id: "action-copy-email",
+        group: "actions",
+        title: ui.commandPalette.actions.copyEmail,
+        keywords: ["email", "contact", "correo", "copy"],
+        run: () => {
+          void handleCopyEmail();
+        },
+      },
+      {
+        id: "action-theme",
+        group: "actions",
+        title: ui.commandPalette.actions.toggleTheme,
+        keywords: ["theme", "dark", "light", "sand", "midnight", "tema", "oscuro", "claro"],
+        run: toggleScheme,
+      },
+      {
+        id: "action-lang",
+        group: "actions",
+        title: ui.commandPalette.actions.switchLanguage,
+        keywords: ["language", "english", "spanish", "idioma", "español", "en", "es"],
+        run: () => setLocale(locale === "en" ? "es" : "en"),
+      },
+      {
+        id: "action-linkedin",
+        group: "actions",
+        title: ui.commandPalette.actions.openLinkedin,
+        keywords: ["linkedin", "social", "profile"],
+        run: () => {
+          window.open(profile.linkedin, "_blank", "noopener,noreferrer");
+        },
+      },
+    ];
+
+    return [
+      ...zoneItems,
+      ...resumeItems,
+      ...caseItems,
+      ...layerItems,
+      ...actionItems,
+    ];
+  }, [
+    architectureLayers,
+    caseStudies,
+    handleCopyEmail,
+    handleReturnOverview,
+    handleSelectZone,
+    locale,
+    profile.linkedin,
+    resumeVariants,
+    setLocale,
+    toggleScheme,
+    ui.commandPalette.actions,
+  ]);
 
   return (
-    <>
-      <a href="#main-content" className="skip-link visually-hidden">
-        {ui.skipToContent}
-      </a>
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#f3ece0] text-[#0e172a] dark:bg-[#090e1c] dark:text-[#f3ead8]">
+      {/* ================================================================= */}
+      {/* STRICT 3-ZONE TOP BAR (Brand · 5 Architectural Zones · Commands)  */}
+      {/* ================================================================= */}
+      <header className="fixed inset-x-0 top-0 z-40 h-14 border-b border-[#0e172a]/10 bg-[#f3ece0] dark:border-[#e8dcc8]/10 dark:bg-[#090e1c]">
+        <div className="mx-auto flex h-full max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          {/* Zone 1: Brand Wordmark (resets to panorama) */}
+          <button
+            type="button"
+            onClick={handleReturnOverview}
+            data-testid="brand-overview-btn"
+            className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-80 shrink-0"
+          >
+            <span className="font-display text-base font-medium tracking-tight text-[#0e172a] dark:text-[#f3ead8]">
+              {profile.shortName}
+            </span>
+          </button>
 
-      <header className="site-header">
-        <div className="container header-inner">
-          <a href="#top" className="brand-mark">
-            <span>{profile.name}</span>
-            <span className="brand-tag">{ui.brandTag}</span>
-          </a>
+          {/* Zone 2: 5 Single-Line Architectural Zone Links */}
+          <nav
+            aria-label={ui.navPrimaryLabel}
+            className="hidden items-center gap-1 md:flex"
+          >
+            {DIORAMA_ZONES.map((zone) => {
+              const isSelected = activeZone === zone.id;
+              return (
+                <button
+                  key={zone.id}
+                  type="button"
+                  data-testid={`nav-zone-${zone.id}`}
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    isSelected
+                      ? handleReturnOverview()
+                      : handleSelectZone(zone.id)
+                  }
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                    isSelected
+                      ? "bg-[#a67923]/14 text-[#8d6418] dark:bg-[#d4a853]/18 dark:text-[#e8c47a]"
+                      : "text-[#3e4b61] hover:text-[#0e172a] dark:text-[#c2b9a7] dark:hover:text-[#f3ead8]"
+                  }`}
+                >
+                  {zone.copy[locale].navLabel}
+                </button>
+              );
+            })}
+          </nav>
 
-          <div className="header-actions">
-            <nav className="primary-nav" aria-label={ui.navPrimaryLabel}>
-              <ul className="nav-list">
-                <li>
-                  <a className="nav-link" href="#architecture">
-                    {ui.nav.architecture}
-                  </a>
-                </li>
-                <li>
-                  <a className="nav-link" href="#work">
-                    {ui.nav.work}
-                  </a>
-                </li>
-                <li>
-                  <a className="nav-link" href="#leadership">
-                    {ui.nav.leadership}
-                  </a>
-                </li>
-                <li>
-                  <a className="nav-link" href="#contact">
-                    {ui.nav.contact}
-                  </a>
-                </li>
-              </ul>
-            </nav>
-
-            <div className="lang-switch" role="group" aria-label={ui.languageGroupLabel}>
-              <button
-                type="button"
-                className="lang-btn"
-                lang="en"
-                aria-label="English"
-                aria-pressed={locale === "en"}
-                onClick={() => setLocale("en")}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                className="lang-btn"
-                lang="es"
-                aria-label="Español"
-                aria-pressed={locale === "es"}
-                onClick={() => setLocale("es")}
-              >
-                ES
-              </button>
-            </div>
-
+          {/* Zone 3: Command Palette Trigger + Mobile Menu */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              className="theme-toggle"
-              onClick={toggleScheme}
-              aria-label={resolved === "dark" ? ui.themeSwitchToLight : ui.themeSwitchToDark}
+              onClick={() => setCommandOpen(true)}
+              data-testid="open-command-palette"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[#0e172a]/14 bg-[#faf6ee] px-2.5 text-xs font-medium text-[#0e172a] transition-colors hover:border-[#a67923]/60 dark:border-[#e8dcc8]/16 dark:bg-[#0f1629] dark:text-[#f3ead8] dark:hover:border-[#d4a853]/60"
             >
-              {resolved === "dark" ? <SunIcon /> : <MoonIcon />}
-              <span className="theme-toggle-text">
-                <span className="theme-label-dark">{ui.themeLightLabel}</span>
-                <span className="theme-label-light">{ui.themeDarkLabel}</span>
+              <Command className="h-3.5 w-3.5 text-[#a67923] dark:text-[#d4a853]" aria-hidden="true" />
+              <span className="hidden sm:inline">{ui.commandButtonLabel}</span>
+              <span className="font-mono-tabular text-[10px] text-[#697488] dark:text-[#8b93a6]">
+                ⌘K
               </span>
             </button>
 
             <button
               type="button"
-              className="menu-toggle"
-              aria-expanded={mobileMenuOpen}
-              aria-controls="mobile-navigation"
-              aria-label={mobileMenuOpen ? ui.menuCloseLabel : ui.menuOpenLabel}
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              onClick={() => setMobileNavOpen((o) => !o)}
+              aria-label={mobileNavOpen ? ui.menuCloseLabel : ui.menuOpenLabel}
+              aria-expanded={mobileNavOpen}
+              data-testid="mobile-menu-toggle"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#0e172a]/14 text-[#0e172a] md:hidden dark:border-[#e8dcc8]/16 dark:text-[#f3ead8]"
             >
-              <MenuIcon />
+              {mobileNavOpen ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>
-
-        <nav
-          id="mobile-navigation"
-          className="mobile-nav"
-          data-open={mobileMenuOpen}
-          aria-label={ui.navMobileLabel}
-        >
-          <ul className="mobile-nav-list">
-            <li>
-              <a className="nav-link" href="#architecture" onClick={() => setMobileMenuOpen(false)}>
-                {ui.nav.architecture}
-              </a>
-            </li>
-            <li>
-              <a className="nav-link" href="#work" onClick={() => setMobileMenuOpen(false)}>
-                {ui.nav.work}
-              </a>
-            </li>
-            <li>
-              <a className="nav-link" href="#leadership" onClick={() => setMobileMenuOpen(false)}>
-                {ui.nav.leadership}
-              </a>
-            </li>
-            <li>
-              <a className="nav-link" href="#contact" onClick={() => setMobileMenuOpen(false)}>
-                {ui.nav.contact}
-              </a>
-            </li>
-          </ul>
-        </nav>
       </header>
 
-      <main id="main-content" tabIndex={-1}>
-        <section id="architecture" className="hero-section">
-          <div id="top" className="container hero-grid">
-            <div className="hero-copy">
-              <h1 className="hero-title">{profile.headline}</h1>
-              <p className="hero-subtitle">{profile.subheadline}</p>
-
-              <div className="hero-cta-row">
-                <a href="#work" className="btn-primary">
-                  {ui.heroPrimaryCta}
-                </a>
-                <a href="#resumes" className="btn-secondary">
-                  <DownloadIcon />
-                  <span>{ui.heroSecondaryCta}</span>
-                </a>
-              </div>
-
-              <div className="layer-selector">
-                <p className="layer-selector-label">{ui.layerPrompt}</p>
-                <div className="layer-tabs">
-                  {architectureLayers.map((layer) => (
-                    <button
-                      key={layer.id}
-                      type="button"
-                      className="layer-tab"
-                      aria-pressed={activeLayerId === layer.id}
-                      onClick={() => setActiveLayerId(layer.id)}
-                    >
-                      <span className="layer-tab-code">{layer.code}</span>
-                      <span className="layer-tab-name">{layer.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="stage-frame">
-              <div className="stage-toolbar">
-                <span className="stage-caption">{ui.stageCaption}</span>
-                <div className="stage-controls">
-                  <button
-                    type="button"
-                    className="stage-btn"
-                    onClick={() => setIs3DPaused((p) => !p)}
-                  >
-                    {is3DPaused ? <PlayIcon /> : <PauseIcon />}
-                    <span>{is3DPaused ? ui.play3D : ui.pause3D}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="stage-btn"
-                    onClick={() => setResetSignal((n) => n + 1)}
-                  >
-                    {ui.resetView}
-                  </button>
-                </div>
-              </div>
-
-              <div className="stage-canvas-wrap">
-                <Suspense
-                  fallback={
-                    <div
-                      role="status"
-                      style={{
-                        height: "100%",
-                        display: "grid",
-                        placeItems: "center",
-                        fontFamily: "var(--font-mono)",
-                        fontSize: "0.85rem",
-                        color: "var(--ink-muted)",
-                      }}
-                    >
-                      {ui.loading3D}
-                    </div>
-                  }
-                >
-                  <ArchitectureStack3D
-                    layers={architectureLayers}
-                    activeLayerId={activeLayerId}
-                    onSelectLayer={setActiveLayerId}
-                    scheme={resolved}
-                    isPaused={is3DPaused}
-                    resetSignal={resetSignal}
-                  />
-                </Suspense>
-              </div>
-
-              <div className="stage-readout" aria-live="polite">
-                <div className="stage-readout-head">
-                  <h2 className="stage-readout-title">
-                    {activeLayer.code}: {activeLayer.label}
-                  </h2>
-                  <span className="stage-readout-evidence">{activeLayer.evidence}</span>
-                </div>
-                <p className="stage-readout-summary">{activeLayer.summary}</p>
-                <ul className="tag-row">
-                  {activeLayer.technologies.map((tech) => (
-                    <li key={tech} className="tech-tag">
-                      {tech}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="work" className="section-band">
-          <div className="container">
-            <div className="section-header">
-              <h2 className="section-title">{ui.flagshipHeading}</h2>
-              <p className="section-intro">{ui.flagshipIntro}</p>
-            </div>
-
-            <article className="flagship-panel">
-              <div>
-                <div className="flagship-meta">
-                  <span>{flagshipStudy.period}</span>
-                  <span>{flagshipStudy.location}</span>
-                  <span>{flagshipStudy.domain}</span>
-                </div>
-                <h3 className="flagship-title">{flagshipStudy.company}</h3>
-                <p className="flagship-role">{flagshipStudy.role}</p>
-                <p className="flagship-summary">{flagshipStudy.summary}</p>
-
-                <ul className="bullet-list">
-                  {flagshipStudy.architectureNotes.map((note, idx) => (
-                    <li key={idx} className="bullet-item">
-                      {note}
-                    </li>
-                  ))}
-                </ul>
-
+      {/* Mobile Zone Selector Dropdown */}
+      {mobileNavOpen && (
+        <nav
+          aria-label={ui.navMobileLabel}
+          className="fixed inset-x-0 top-14 z-40 border-b border-[#0e172a]/12 bg-[#faf6ee] px-4 py-3 shadow-lg md:hidden dark:border-[#e8dcc8]/12 dark:bg-[#0f1629]"
+        >
+          <div className="grid grid-cols-2 gap-1.5">
+            {DIORAMA_ZONES.map((zone) => {
+              const isSelected = activeZone === zone.id;
+              return (
                 <button
+                  key={zone.id}
                   type="button"
-                  className="btn-secondary"
-                  onClick={() => setSelectedCaseStudyId(flagshipStudy.id)}
+                  onClick={() => handleSelectZone(zone.id)}
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                    isSelected
+                      ? "border-[#a67923] bg-[#a67923]/12 text-[#8d6418] dark:border-[#d4a853] dark:bg-[#d4a853]/16 dark:text-[#e8c47a]"
+                      : "border-[#0e172a]/10 text-[#3e4b61] dark:border-[#e8dcc8]/12 dark:text-[#c2b9a7]"
+                  }`}
                 >
-                  {ui.openDeepDive}
+                  <span className="font-mono-tabular text-[10px] text-[#a67923] dark:text-[#d4a853]">
+                    {zone.code}
+                  </span>
+                  <span>{zone.copy[locale].navLabel}</span>
                 </button>
-              </div>
-
-              <aside className="metrics-ledger" aria-label={ui.dialog.outcomesHeading}>
-                {flagshipStudy.outcomes.map((item, idx) => (
-                  <div key={idx} className="metric-row">
-                    <div className="metric-value">{item.metric}</div>
-                    <div className="metric-detail">{item.detail}</div>
-                    <div className="metric-source">
-                      {ui.measuredViaPrefix} {item.source}
-                    </div>
-                  </div>
-                ))}
-                <ul className="tag-row">
-                  {flagshipStudy.stack.slice(0, 8).map((tech) => (
-                    <li key={tech} className="tech-tag">
-                      {tech}
-                    </li>
-                  ))}
-                </ul>
-              </aside>
-            </article>
-
-            <div style={{ marginTop: "clamp(3rem, 5vw, 4.5rem)" }}>
-              <div className="section-header" style={{ marginBottom: "1.25rem" }}>
-                <h2 className="section-title">{ui.historyHeading}</h2>
-                <p className="section-intro">{ui.historyIntro}</p>
-              </div>
-
-              <div className="filter-bar" role="group" aria-label={ui.filterGroupLabel}>
-                {STACK_FILTERS.map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    className="filter-btn"
-                    aria-pressed={activeFilter === filter}
-                    onClick={() => setActiveFilter(filter)}
-                  >
-                    {filter === "All" ? ui.filterAllLabel : filter}
-                  </button>
-                ))}
-              </div>
-
-              {historyStudies.length === 0 ? (
-                <div className="empty-state">
-                  <p>
-                    {ui.emptyPrefix} "{activeFilter}". {ui.emptySuffix}
-                  </p>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => setActiveFilter("All")}
-                  >
-                    {ui.showAllRoles}
-                  </button>
-                </div>
-              ) : (
-                <ul className="ledger-list">
-                  {historyStudies.map((study) => (
-                    <li key={study.id} className="ledger-row">
-                      <div>
-                        <div className="ledger-period">{study.period}</div>
-                        <h3 className="ledger-company">{study.company}</h3>
-                        <div className="ledger-domain">{study.domain}</div>
-                      </div>
-
-                      <div>
-                        <div className="ledger-role">{study.role}</div>
-                        <p className="ledger-summary">{study.summary}</p>
-                        <ul className="tag-row">
-                          {study.stack.map((tech) => (
-                            <li key={tech} className="tech-tag">
-                              {tech}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="ledger-action">
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={() => setSelectedCaseStudyId(study.id)}
-                        >
-                          {ui.inspectCaseStudy}
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+              );
+            })}
           </div>
-        </section>
+        </nav>
+      )}
 
-        <section id="leadership" className="section-band">
-          <div className="container about-grid">
-            <figure className="portrait-figure">
-              <img
-                src={`${import.meta.env.BASE_URL}images/rolando-portrait.png`}
-                alt={profile.name}
-                className="portrait-img"
-                width="420"
-                height="462"
-              />
-              <figcaption className="portrait-caption">
-                <strong>{profile.name}</strong>
-                <span>{profile.location}</span>
-                <span>{profile.englishCert}</span>
-              </figcaption>
-            </figure>
-
-            <div className="engineering-columns">
-              <div>
-                <h2 className="section-title" style={{ marginBottom: "1rem" }}>
-                  {ui.leadershipHeading}
-                </h2>
-                <div className="practice-grid">
-                  <div className="practice-panel">
-                    <h3 className="sub-block-title" style={{ fontSize: "1.05rem" }}>
-                      {ui.mentorshipTitle}
-                    </h3>
-                    <p>{ui.mentorshipBody}</p>
-                  </div>
-                  <div className="practice-panel">
-                    <h3 className="sub-block-title" style={{ fontSize: "1.05rem" }}>
-                      {ui.aiTitle}
-                    </h3>
-                    <p>{profile.aiSummary}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div id="resumes" className="resume-box">
-                <h2 className="sub-block-title">{ui.resumesHeading}</h2>
-                <p style={{ fontSize: "0.92rem", color: "var(--ink-secondary)" }}>
-                  {ui.resumesIntro}
-                </p>
-
-                <div className="resume-grid">
-                  {resumeVariants.map((cv) => (
-                    <div key={cv.id} className="resume-card">
-                      <div>
-                        <div className="resume-card-title">{cv.label}</div>
-                        <div className="resume-card-focus">{cv.focus}</div>
-                        <p className="resume-card-desc" style={{ marginTop: "0.45rem" }}>
-                          {cv.description}
-                        </p>
-                      </div>
-                      <a
-                        href={cv.href}
-                        download={cv.filename}
-                        className="btn-secondary"
-                        style={{ width: "100%" }}
-                      >
-                        <DownloadIcon />
-                        <span>{ui.downloadDocx}</span>
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+      {/* ================================================================= */}
+      {/* FULL-VIEWPORT 3D ISOMETRIC ARCHITECTURAL DIORAMA                  */}
+      {/* ================================================================= */}
+      <main className="h-full w-full pt-14">
+        <IsometricDiorama3D
+          activeZone={activeZone}
+          onSelectZone={handleSelectZone}
+          theme={resolved}
+          locale={locale}
+          resetSignal={resetSignal}
+          selectedTrackId={selectedTrackId}
+        />
       </main>
 
-      <footer id="contact" className="site-footer">
-        <div className="container">
-          <div className="contact-grid">
-            <div>
-              <h2 className="section-title">{ui.contactHeading}</h2>
-              <p className="section-intro" style={{ marginTop: "0.75rem" }}>
-                {ui.contactIntro}
-              </p>
+      {/* ================================================================= */}
+      {/* BORDERLESS TOP-LEFT EDITORIAL INTRO (Fades quietly when exploring) */}
+      {/* ================================================================= */}
+      <section
+        aria-label={profile.name}
+        data-testid="editorial-intro"
+        className={`pointer-events-none fixed top-[66px] left-4 z-20 max-w-[328px] transition-opacity duration-300 sm:top-[74px] sm:left-8 sm:max-w-[380px] ${
+          activeZone !== null ? "opacity-0" : "opacity-100"
+        }`}
+      >
+        <p className="font-mono-tabular text-[11px] font-medium text-[#a67923] dark:text-[#d4a853]">
+          {locale === "es"
+            ? "Arquitecto Full Stack y Frontend · 12+ Años"
+            : "Full Stack & Frontend Architect · 12+ Yrs"}
+        </p>
+        <h1 className="font-display mt-1.5 text-[1.45rem] leading-[1.12] font-normal tracking-tight text-[#0e172a] sm:text-[2.1rem] dark:text-[#f3ead8]">
+          {locale === "es"
+            ? "Sistemas web con rigor arquitectónico."
+            : "Web systems built with architectural rigor."}
+        </h1>
+        <p className="mt-2 hidden text-xs leading-relaxed text-[#3e4b61] sm:block dark:text-[#b7afa0]">
+          {locale === "es"
+            ? "Arrastra para orbitar el núcleo 3D o haz clic en cualquier módulo para explorar proyectos, CVs y contacto."
+            : "Drag to orbit the 3D hub or click any module to explore case studies, tailored resumes, and contact."}
+        </p>
+      </section>
 
-              <div className="contact-actions">
-                <a href={`mailto:${profile.email}`} className="btn-primary">
-                  {ui.emailCtaPrefix} {profile.email}
-                </a>
-                <button type="button" className="btn-secondary" onClick={handleCopyEmail}>
-                  {ui.copyEmail}
-                </button>
-                <a
-                  href={profile.linkedin}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-secondary"
-                >
-                  {ui.linkedinProfile}
-                </a>
-              </div>
-
-              <p className="copy-feedback" aria-live="polite" style={{ minHeight: "1.4rem", marginTop: "0.6rem" }}>
-                {copiedEmail ? ui.emailCopied : ""}
-              </p>
-            </div>
-
-            <dl className="credentials-list">
-              <div className="credential-item">
-                <dt>{ui.credentials.locationLabel}</dt>
-                <dd>{profile.location}</dd>
-              </div>
-              <div className="credential-item">
-                <dt>{ui.credentials.englishLabel}</dt>
-                <dd>{profile.englishCert}</dd>
-              </div>
-              <div className="credential-item">
-                <dt>{ui.credentials.educationLabel}</dt>
-                <dd>{profile.degree}</dd>
-              </div>
-              <div className="credential-item">
-                <dt>{ui.credentials.phoneLabel}</dt>
-                <dd>{profile.phone}</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="footer-bottom">
-            <span>{profile.name}</span>
-            <span>{ui.footerBuiltWith}</span>
-          </div>
+      {/* ================================================================= */}
+      {/* WHISPER-QUIET CORNER UTILITIES (NO bottom dock bar)               */}
+      {/* ================================================================= */}
+      <div
+        className={`fixed bottom-4 left-4 z-20 flex items-center gap-3 rounded-lg border border-[#0e172a]/12 bg-[#faf6ee]/92 px-3 py-1.5 text-xs shadow-sm transition-opacity duration-200 sm:bottom-5 sm:left-8 dark:border-[#e8dcc8]/14 dark:bg-[#090e1c]/92 ${
+          activeZone !== null
+            ? "max-lg:pointer-events-none max-lg:opacity-0"
+            : ""
+        }`}
+        data-testid="corner-utilities"
+      >
+        <div
+          role="group"
+          aria-label={ui.languageGroupLabel}
+          className="inline-flex items-center gap-1 font-mono-tabular text-[11px]"
+        >
+          <button
+            type="button"
+            aria-pressed={locale === "en"}
+            data-testid="lang-en"
+            onClick={() => setLocale("en")}
+            className={`px-1 py-0.5 transition-colors ${
+              locale === "en"
+                ? "font-semibold text-[#a67923] dark:text-[#e8c47a]"
+                : "text-[#697488] hover:text-[#0e172a] dark:text-[#8b93a6] dark:hover:text-[#f3ead8]"
+            }`}
+          >
+            EN
+          </button>
+          <span className="text-[#0e172a]/25 dark:text-[#e8dcc8]/25" aria-hidden="true">
+            /
+          </span>
+          <button
+            type="button"
+            aria-pressed={locale === "es"}
+            data-testid="lang-es"
+            onClick={() => setLocale("es")}
+            className={`px-1 py-0.5 transition-colors ${
+              locale === "es"
+                ? "font-semibold text-[#a67923] dark:text-[#e8c47a]"
+                : "text-[#697488] hover:text-[#0e172a] dark:text-[#8b93a6] dark:hover:text-[#f3ead8]"
+            }`}
+          >
+            ES
+          </button>
         </div>
-      </footer>
 
+        <span className="h-3 w-px bg-[#0e172a]/16 dark:bg-[#e8dcc8]/16" aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={toggleScheme}
+          data-testid="theme-toggle"
+          aria-label={
+            resolved === "dark" ? ui.themeSwitchToLight : ui.themeSwitchToDark
+          }
+          className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#697488] transition-colors hover:text-[#0e172a] dark:text-[#8b93a6] dark:hover:text-[#f3ead8]"
+        >
+          {resolved === "dark" ? (
+            <Sun className="h-3.5 w-3.5 text-[#d4a853]" aria-hidden="true" />
+          ) : (
+            <Moon className="h-3.5 w-3.5 text-[#a67923]" aria-hidden="true" />
+          )}
+          <span className="hidden sm:inline">
+            {resolved === "dark"
+              ? locale === "es"
+                ? "Arena"
+                : "Sand"
+              : locale === "es"
+                ? "Medianoche"
+                : "Midnight"}
+          </span>
+        </button>
+
+        <span className="h-3 w-px bg-[#0e172a]/16 dark:bg-[#e8dcc8]/16" aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={handleReturnOverview}
+          data-testid="reset-panorama"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#697488] transition-colors hover:text-[#0e172a] dark:text-[#8b93a6] dark:hover:text-[#f3ead8]"
+        >
+          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+          <span>{locale === "es" ? "Panorámica" : "Overview"}</span>
+        </button>
+      </div>
+
+      {/* ================================================================= */}
+      {/* FOCUSED RIGHT-SIDE EDITORIAL ZONE DRAWER                          */}
+      {/* ================================================================= */}
+      <ZoneDrawer
+        activeZone={activeZone}
+        locale={locale}
+        content={content}
+        activeFilter={activeFilter}
+        onFilterChange={setActiveFilter}
+        selectedTrackId={selectedTrackId}
+        onSelectTrack={setSelectedTrackId}
+        activeLayerId={activeLayerId}
+        onSelectLayer={setActiveLayerId}
+        onSelectZone={handleSelectZone}
+        onStepZone={handleStepZone}
+        onClose={() => setActiveZone(null)}
+        onOpenCaseStudy={(id) => setSelectedCaseStudyId(id)}
+        onCopyEmail={() => {
+          void handleCopyEmail();
+        }}
+        copiedEmail={copiedEmail}
+      />
+
+      {/* ================================================================= */}
+      {/* CASE STUDY DEEP DIVE MODAL & COMMAND PALETTE                      */}
+      {/* ================================================================= */}
       <CaseStudyDialog
         caseStudy={selectedCaseStudy}
         labels={ui.dialog}
         onClose={() => setSelectedCaseStudyId(null)}
+        onNavigate={handleStepCaseStudy}
       />
-    </>
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        commands={commands}
+        labels={ui.commandPalette}
+      />
+    </div>
   );
 }
-
-export default App;
