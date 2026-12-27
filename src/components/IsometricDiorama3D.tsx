@@ -18,6 +18,11 @@ import {
   stepDioramaAnimMachine,
   type ModuleAnimPhase,
 } from "../utils/dioramaAnimation";
+import {
+  createDachshundState,
+  stepDachshund,
+} from "../utils/astronautDachshundLogic";
+import { buildAstronautDachshund } from "../utils/astronautDachshundMesh";
 
 export interface IsometricDiorama3DProps {
   activeZone: DioramaZoneId | null;
@@ -1110,6 +1115,11 @@ export function IsometricDiorama3D({
         heightSpan: 3.1 + (i % 3) * 0.7,
       });
     }
+
+    // Resident Aerospace Engineer: Astronaut Dachshund working across the platform deck
+    const dachshund = buildAstronautDachshund(isSoftwareGl);
+    const dachshundState = createDachshundState();
+    islandRoot.add(dachshund.root);
 
     // Zone registration, hover/selection rings & dual staggered energy shockwave rings
     const zoneRingMats = new Map<DioramaZoneId, THREE.MeshStandardMaterial>();
@@ -2509,6 +2519,14 @@ export function IsometricDiorama3D({
         }
       }
 
+      // --- RESIDENT ENGINEER: ASTRONAUT DACHSHUND WORKING AROUND PLATFORM ---
+      const dachshundKinematics = stepDachshund(
+        dachshundState,
+        dt,
+        activeZoneRef.current
+      );
+      dachshund.update(dachshundKinematics, elapsed, isDark);
+
       // =====================================================================
       // 4. LIGHTING BREATHING + PER-ZONE SELECTION RINGS & DUAL SHOCKWAVE PULSES
       // =====================================================================
@@ -2656,6 +2674,7 @@ export function IsometricDiorama3D({
       starSpriteTex.dispose();
       shootingTrailTex.dispose();
       envTarget.dispose();
+      dachshund.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
